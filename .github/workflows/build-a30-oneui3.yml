@@ -12,6 +12,8 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@v4
+        with:
+          submodules: recursive
 
       - name: Install build dependencies
         run: |
@@ -29,6 +31,7 @@ jobs:
           CROSS_COMPILE: aarch64-linux-gnu-
           CROSS_COMPILE_ARM32: arm-linux-gnueabi-
         run: |
+          test -f drivers/kernelsu/Kconfig
           sed -i -E 's/eureka_kernel_variant = <[0-9]+>;/eureka_kernel_variant = <3>;/' \
             arch/arm64/boot/dts/exynos/dtb/exynos7885.dts
           grep -q 'eureka_kernel_variant = <3>;' \
