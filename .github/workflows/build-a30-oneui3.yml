@@ -1,0 +1,79 @@
+name: Build A30 One UI 3 kernel
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential binutils-aarch64-linux-gnu \
+            clang-14 flex gcc-arm-linux-gnueabi libelf-dev libncurses-dev libssl-dev \
+            lld-14 llvm-14 python-is-python3 zip
+
+      - name: Configure A30 One UI 3 kernel
+        env:
+          ARCH: arm64
+          ANDROID_MAJOR_VERSION: r
+          PLATFORM_VERSION: "11"
+          ONEUI3: "1"
+          CROSS_COMPILE: aarch64-linux-gnu-
+          CROSS_COMPILE_ARM32: arm-linux-gnueabi-
+        run: |
+          sed -i -E 's/eureka_kernel_variant = <[0-9]+>;/eureka_kernel_variant = <3>;/' \
+            arch/arm64/boot/dts/exynos/dtb/exynos7885.dts
+          grep -q 'eureka_kernel_variant = <3>;' \
+            arch/arm64/boot/dts/exynos/dtb/exynos7885.dts
+          make O=out ARCH=arm64 ANDROID_MAJOR_VERSION=r exynos7885-a30_defconfig
+
+      - name: Build kernel and device tree
+        env:
+          ARCH: arm64
+          ANDROID_MAJOR_VERSION: r
+          PLATFORM_VERSION: "11"
+          ONEUI3: "1"
+          CROSS_COMPILE: aarch64-linux-gnu-
+          CROSS_COMPILE_ARM32: arm-linux-gnueabi-
+          CLANG_TRIPLE: aarch64-linux-gnu-
+        run: |
+          make -j"$(nproc)" O=out ARCH=arm64 \
+            ANDROID_MAJOR_VERSION=r \
+            CC=clang-14 LD=ld.lld-14 \
+            AR=llvm-ar-14 NM=llvm-nm-14 \
+            OBJDUMP=llvm-objdump-14 STRIP=llvm-strip-14 \
+            LLVM_DIS=llvm-dis-14 \
+            CROSS_COMPILE="$CROSS_COMPILE" \
+            CROSS_COMPILE_ARM32="$CROSS_COMPILE_ARM32" \
+            CLANG_TRIPLE="$CLANG_TRIPLE" \
+            Image dtb.img
+
+      - name: Package flashable ZIP
+        run: |
+          test -s out/arch/arm64/boot/Image
+          test -s out/arch/arm64/boot/dtb.img
+          test -s kernel_zip/dtbo/a30/dtbo.img
+          cp out/arch/arm64/boot/Image kernel_zip/anykernel/Image
+          cp out/arch/arm64/boot/dtb.img kernel_zip/anykernel/dtb.img
+          cp kernel_zip/dtbo/a30/dtbo.img kernel_zip/anykernel/dtbo.img
+          mkdir -p dist
+          (
+            cd kernel_zip/anykernel
+            zip -r9 "$GITHUB_WORKSPACE/dist/Eureka_A30_OneUI3.zip" \
+              META-INF tools anykernel.sh Image dtb.img dtbo.img version
+          )
+
+      - name: Upload flashable ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: Eureka-A30-OneUI3
+          path: dist/Eureka_A30_OneUI3.zip
+          if-no-files-found: error
