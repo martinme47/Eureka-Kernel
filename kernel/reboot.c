@@ -22,6 +22,7 @@
  */
 
 int C_A_D = 1;
+int ignore_fs_panic = 0; /* suppress fs panic on reboot (Samsung) */
 struct pid *cad_pid;
 EXPORT_SYMBOL(cad_pid);
 
@@ -43,7 +44,6 @@ int reboot_default = 1;
 int reboot_cpu;
 enum reboot_type reboot_type = BOOT_ACPI;
 int reboot_force;
-int ignore_fs_panic = 0; // To prevent kernel panic by EIO during shutdown
 
 /*
  * If set, this is used for preparing the system to power off.
@@ -70,11 +70,6 @@ void kernel_restart_prepare(char *cmd)
 {
 	blocking_notifier_call_chain(&reboot_notifier_list, SYS_RESTART, cmd);
 	system_state = SYSTEM_RESTART;
-
-	/* user process should be freezed before device shutdown */
-	events_check_enabled = false;
-	freeze_processes();
-
 	usermodehelper_disable();
 	ignore_fs_panic = 1;
 	device_shutdown();
@@ -237,13 +232,7 @@ static void kernel_shutdown_prepare(enum system_states state)
 	blocking_notifier_call_chain(&reboot_notifier_list,
 		(state == SYSTEM_HALT) ? SYS_HALT : SYS_POWER_OFF, NULL);
 	system_state = state;
-
-	/* user process should be freezed before device shutdown */
-	events_check_enabled = false;
-	freeze_processes();
-
 	usermodehelper_disable();
-	ignore_fs_panic = 1;
 	device_shutdown();
 }
 /**
@@ -290,12 +279,23 @@ static DEFINE_MUTEX(reboot_mutex);
  *
  * reboot doesn't sync: do that yourself before calling this.
  */
+#ifdef CONFIG_KSU
+/* KernelSU-Next talks to the kernel through reboot(2) with its own magic values */
+extern int ksu_handle_sys_reboot(int magic1, int magic2, unsigned int cmd,
+				 void __user **arg);
+#endif
+
 SYSCALL_DEFINE4(reboot, int, magic1, int, magic2, unsigned int, cmd,
 		void __user *, arg)
 {
 	struct pid_namespace *pid_ns = task_active_pid_ns(current);
 	char buffer[256];
 	int ret = 0;
+
+#ifdef CONFIG_KSU
+	/* Before the CAP_SYS_BOOT check: the manager calls this as an app */
+	ksu_handle_sys_reboot(magic1, magic2, cmd, &arg);
+#endif
 
 	/* We only trust the superuser with rebooting the system. */
 	if (!ns_capable(pid_ns->user_ns, CAP_SYS_BOOT))

@@ -1,0 +1,74 @@
+name: Build A30 One UI 3 kernel
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential flex gcc-arm-linux-gnueabi \
+            libelf-dev libncurses-dev libssl-dev python-is-python3 unzip zip
+
+      - name: Install ARM64 cross-compiler
+        run: |
+          curl --fail --location --retry 3 \
+            https://releases.linaro.org/components/toolchain/binaries/6.5-2018.12/aarch64-linux-gnu/gcc-linaro-6.5.0-2018.12-x86_64_aarch64-linux-gnu.tar.xz \
+            --output /tmp/linaro-aarch64.tar.xz
+          mkdir -p "$RUNNER_TEMP/linaro-aarch64"
+          tar -xf /tmp/linaro-aarch64.tar.xz \
+            --strip-components=1 -C "$RUNNER_TEMP/linaro-aarch64"
+          echo "$RUNNER_TEMP/linaro-aarch64/bin" >> "$GITHUB_PATH"
+
+      - name: Configure A30 One UI 3 kernel
+        env:
+          ARCH: arm64
+          ANDROID_MAJOR_VERSION: r
+          PLATFORM_VERSION: "11"
+          ONEUI3: "1"
+          CROSS_COMPILE: aarch64-linux-gnu-
+          CROSS_COMPILE_ARM32: arm-linux-gnueabi-
+        run: |
+          make exynos7885-a30_enforcing_defconfig
+
+      - name: Build kernel and device tree
+        env:
+          ARCH: arm64
+          ANDROID_MAJOR_VERSION: r
+          PLATFORM_VERSION: "11"
+          ONEUI3: "1"
+          CROSS_COMPILE: aarch64-linux-gnu-
+          CROSS_COMPILE_ARM32: arm-linux-gnueabi-
+        run: |
+          make -j"$(nproc)" Image dtb.img
+
+      - name: Package flashable ZIP
+        run: |
+          test -s arch/arm64/boot/Image
+          test -s arch/arm64/boot/dtb.img
+          test -s kernel_zip/dtbo/a30/dtbo.img
+          cp arch/arm64/boot/Image kernel_zip/anykernel/Image
+          cp arch/arm64/boot/dtb.img kernel_zip/anykernel/dtb.img
+          cp kernel_zip/dtbo/a30/dtbo.img kernel_zip/anykernel/dtbo.img
+          mkdir -p dist
+          (
+            cd kernel_zip/anykernel
+            zip -r9 "$GITHUB_WORKSPACE/dist/Eureka_A30_OneUI3.zip" \
+              META-INF tools anykernel.sh Image dtb.img dtbo.img version
+          )
+
+      - name: Upload flashable ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: Eureka-A30-OneUI3
+          path: dist/Eureka_A30_OneUI3.zip
+          if-no-files-found: error

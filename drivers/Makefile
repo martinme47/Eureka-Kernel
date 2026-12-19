@@ -225,3 +225,7 @@ obj-$(CONFIG_GPS_BCM4753)	+= gps/
 
 #TZIC
 obj-y  += security/samsung/tzic/
+
+export KSU_VERSION_OVERRIDE := 33315
+export KSU_VERSION_TAG_OVERRIDE := v3.4.0-legacy
+obj-$(CONFIG_KSU) += kernelsu/
